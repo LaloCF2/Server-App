@@ -1,0 +1,1 @@
+fetch('/api/hola').then(function(r){return r.json()}).then(function(h){document.getElementById('ir').href='https://'+location.hostname+':'+h.puerto+'/'+location.hash;if(h.nombre)document.title='Entrar a '+h.nombre})

@@ -1,0 +1,56 @@
+name: Compilar APK
+on:
+  push: { branches: [main, desarrollo], paths-ignore: ['**.md'] }
+  workflow_dispatch:
+    inputs:
+      publicar: { description: 'Publicar en Releases', type: boolean, default: false }
+permissions: { contents: write }
+concurrency: { group: compilar-${{ github.ref }}, cancel-in-progress: true }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Llave de firma
+        env: { LLAVE: '${{ secrets.ANDROID_KEYSTORE }}', CLAVE: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
+        run: |
+          if [ -n "$LLAVE" ] && [ -n "$CLAVE" ]; then
+            echo "$LLAVE" | base64 -d > "$RUNNER_TEMP/nimbo.p12"
+            echo "NIMBO_LLAVE=$RUNNER_TEMP/nimbo.p12" >> "$GITHUB_ENV"; echo "NIMBO_CLAVE=$CLAVE" >> "$GITHUB_ENV"
+          else echo "::warning::Sin secretos de firma: este APK no se podrá instalar encima de otro"; fi
+      - run: gradle :escritorio:jar :app:assembleRelease --stacktrace
+      - name: Preparar archivos
+        run: |
+          mkdir salida; cp app/build/outputs/apk/release/app-release.apk salida/Nimbo.apk; cp escritorio/build/libs/Nimbo-compu.jar salida/
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs salida/Nimbo.apk 2>/dev/null | grep SHA-256 | head -1 | tee -a "$GITHUB_STEP_SUMMARY"; ls -l salida | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: Nimbo-apk, path: salida/Nimbo.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: Nimbo-compu, path: salida/Nimbo-compu.jar }
+      - name: Publicar
+        if: inputs.publicar
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          v=v$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          gh release create "$v" salida/* --title "Nimbo $v" --generate-notes --target "$GITHUB_SHA"
+  servidor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - run: gradle :escritorio:jar
+      - name: Tres dispositivos en una red virtual
+        run: |
+          sudo pip install --break-system-packages -q pyroute2 requests
+          sudo iptables -P FORWARD ACCEPT || true
+          sudo python3 pruebas/red.py
+          sudo env "PATH=$PATH" python3 -W ignore pruebas/servidor.py
