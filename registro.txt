@@ -1,0 +1,7 @@
+--------- beginning of main
+--------- beginning of system
+12-24 23:19:39.696  4349  4349 I Nimbo   : local=hAIoofaIFFXPof7rSR927I61R_CRY2Cf5azj1fnzKDk
+12-24 23:19:39.822  4349  4349 I chromium: [INFO:library_loader_hooks.cc(36)] Chromium logging enabled: level = 0, default verbosity = 0
+12-24 23:19:39.971  4349  4407 E chromium: [ERROR:devtools_http_handler.cc(292)] Cannot start http server for devtools. Stop devtools.
+12-24 23:19:40.291  4379  4402 I chromium: [INFO:library_loader_hooks.cc(36)] Chromium logging enabled: level = 0, default verbosity = 0
+12-24 23:19:41.052  4349  4349 I chromium: [INFO:CONSOLE(3)] "The key "interactive-widget" is not recognized and ignored.", source: http://127.0.0.1:4850/ (3)
