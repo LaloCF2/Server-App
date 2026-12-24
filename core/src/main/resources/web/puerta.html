@@ -1,6 +1,8 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><title>Entrar a Nimbo</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#eceffa"><link rel="icon" href="/icono.svg"><script src="/tema.js"></script><link rel="stylesheet" href="/app.css"></head>
-<body><div class="puerta"><div><img src="/icono.svg" width="68" height="68" alt=""><h1>Tu nube está aquí</h1>
-<p class="tenue">El siguiente paso abre la conexión cifrada, para que nadie en tu red pueda ver tus archivos ni tu contraseña.</p>
-<a id="ir" class="boton fuerte ancho" style="text-decoration:none">Entrar a mi nube</a>
-<div class="bloque lleno" style="margin-top:18px"><h3 style="margin-bottom:8px">Tu navegador te va a avisar</h3><p class="chico">Dirá que la conexión "no es privada". Es normal: tu nube firma su propio certificado y no lo paga a una empresa. La conexión sí va cifrada.</p>
-<p class="chico" style="margin-top:8px">Toca <b>Configuración avanzada</b> y luego <b>Continuar</b>. Solo hazlo en tu propia red.</p></div></div></div><script src="/puerta.js"></script></body></html>
+<body><div class="puerta"><div><img src="/icono.svg" width="76" height="76" alt=""><h1 id="t">Tu nube está aquí</h1>
+<p class="tenue" id="d">Falta un paso: abrir la conexión cifrada.</p>
+<a id="ir" href="#" class="boton fuerte ancho" style="text-decoration:none">Entrar a mi nube</a>
+<div class="bloque lleno" style="margin-top:20px"><h3 style="margin-bottom:10px">El navegador te va a avisar, y es normal</h3><p class="chico">Dirá que la conexión "no es privada" porque tu nube firma su propio certificado. La conexión sí va cifrada.</p>
+<div class="paso" style="padding:14px 0 6px;border:0"><i style="background:var(--acento)"><b style="font-size:13px">1</b></i><span>Toca <b id="a">Configuración avanzada</b></span></div>
+<div class="paso" style="padding:6px 0 0"><i style="background:var(--acento)"><b style="font-size:13px">2</b></i><span>Toca <b id="b">Continuar</b></span></div></div>
+<p class="tenue chico" style="text-align:center">Hazlo solo en tu propia red.</p></div></div><script src="/puerta.js"></script><script type="module" src="/js/aurora.js"></script></body></html>

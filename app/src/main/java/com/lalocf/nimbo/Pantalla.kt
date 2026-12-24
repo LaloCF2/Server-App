@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslCertificate
@@ -215,12 +216,18 @@ class Pantalla : Activity() {
         @JavascriptInterface fun respaldo(): String = Json.escribir(if (nimbo.nucleo.modo != "cliente") null else obj("si" to gustos.getBoolean("fotos", false), "wifi" to gustos.getBoolean("fotosWifi", true), "detalle" to if (gustos.getBoolean("fotos", false)) (if (Permisos.fotos(this@Pantalla)) gustos.getString("fotosDetalle", "Empieza en un momento") else "Falta el permiso de fotos") else "Tus fotos y videos nuevos suben solos a tu nube"))
         @JavascriptInterface fun respaldar(si: Boolean, wifi: Boolean) = runOnUiThread { gustos.edit().putBoolean("fotos", si).putBoolean("fotosWifi", wifi).apply(); if (si && !Permisos.fotos(this@Pantalla)) Permisos.pedirFotos(this@Pantalla) else RespaldoFotos.programar(this@Pantalla) }
         @JavascriptInterface fun listo() = runOnUiThread { if (Build.VERSION.SDK_INT >= 33 && !Permisos.tiene(this@Pantalla, Manifest.permission.POST_NOTIFICATIONS) && remota == null && !gustos.getBoolean("pidioAvisos", false)) { gustos.edit().putBoolean("pidioAvisos", true).apply(); requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4) } }
-        @JavascriptInterface fun tema(noche: Boolean) = runOnUiThread { pintarBarras(noche) }
+        /** El modo que tiene puesto el teléfono, preguntado directo al sistema. */
+        @JavascriptInterface fun noche() = esNoche()
+        @JavascriptInterface fun pintar(color: String, noche: Boolean) { val c = try { Color.parseColor(color) } catch (_: Exception) { return }; runOnUiThread { pintarBarras(c, noche) } }
     }
 
+    private fun esNoche() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); setTheme(R.style.Tema); web.evaluateJavascript("window.Tema&&Tema.aplica()", null) }
+
     @Suppress("DEPRECATION")
-    private fun pintarBarras(noche: Boolean) {
-        val c = Color.parseColor(if (noche) "#11143A" else "#ECEFFA"); window.statusBarColor = c; window.navigationBarColor = c; marco.setBackgroundColor(c)
+    private fun pintarBarras(c: Int, noche: Boolean) {
+        window.statusBarColor = c; window.navigationBarColor = c; marco.setBackgroundColor(c)
         window.decorView.systemUiVisibility = if (noche) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 27) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
     }
 }

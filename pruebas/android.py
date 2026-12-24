@@ -46,11 +46,13 @@ def main():
     adb('install','-r','-g','app/build/outputs/apk/debug/app-debug.apk',t=300)
     if API>=30: sh(f'appops set {P} MANAGE_EXTERNAL_STORAGE allow')
     sh('settings put global device_name "Galaxy de prueba"'); adb('logcat','-c'); sh(f'am start -W -n {P}/.Pantalla')
-    for p in (4850,4849): adb('forward',f'tcp:1{p}',f'tcp:{p}')
+    for p in (4850,4849,4848): adb('forward',f'tcp:1{p}',f'tcp:{p}')
     ok('abre',espera(ficha)); time.sleep(8); foto('01-bienvenida'); seve('01-bienvenida')
     s=loc('local/situacion'); ok('sin nube',s.get('modo')=='nada',s)
     t=time.time(); r=loc('local/crear',{'nombre':'Nube de Lalo','clave':'una clave larga 1'}); print('     crear tardó %.1f s'%(time.time()-t)); ok('crear',r.get('ok'),r)
     r=espera(lambda:S.post(U+'entrar',json={'clave':'una clave larga 1'},timeout=20)); ok('entrar por conexión cifrada',r is not None and r.status_code==200,r and r.text)
+    ok('https contesta también en el puerto 4848',espera(lambda:requests.get('https://127.0.0.1:14848/',verify=False,timeout=10).status_code==200,15))
+    ok('http en el puerto cifrado redirige',espera(lambda:requests.get('http://127.0.0.1:14849/',allow_redirects=False,timeout=10).status_code==301,15)); ok('la puerta en http','puerta.js' in requests.get('http://127.0.0.1:14848/',timeout=10).text)
     ok('servicio en primer plano',P in sh('dumpsys activity services '+P) and 'isForeground=true' in sh('dumpsys activity services '+P))
     from PIL import Image,ImageDraw
     for i in range(9):
@@ -81,6 +83,11 @@ def main():
     sh(f'input tap {int(w*.5)} {int(h*.94)}'); time.sleep(2); sh(f'input tap {int(w*.2)} {int(h*.3)}'); time.sleep(3); foto('04-visor'); sh('input keyevent 4'); time.sleep(1.5); foto('05-atras')
     ok('atrás no cierra la app',P in sh('dumpsys activity activities | grep -E "ResumedActivity|mFocusedApp"'),sh('dumpsys activity activities | grep -E "ResumedActivity|mFocusedApp"'))
     sh('input keyevent 26'); time.sleep(5); ok('contesta con la pantalla apagada',S.get(U+'yo',timeout=20).json().get('dentro'))
+    sh('input keyevent 224'); sh('wm dismiss-keyguard'); sh('cmd uimode night yes'); abre(); time.sleep(8); foto('05b-oscuro')
+    from PIL import Image
+    def luz(n): q=Image.open(f'capturas/{n}.png').convert('L').crop((40,1500,1000,2100)); return sum(q.getdata())/len(q.getdata())
+    if API>=29: ok('automático sigue al modo oscuro',luz('05b-oscuro')<110,luz('05b-oscuro')); sh('cmd uimode night no'); time.sleep(4); foto('05c-claro'); ok('y cambia en vivo a claro',luz('05c-claro')>140,luz('05c-claro'))
+    m=loc('boveda',{'que':'crear','clave':'4321'}); r=loc('boveda',{'que':'meter','v':'nube','ps':['/Fotos/20261211_120000.jpg']}); ok('bóveda',espera(lambda:len(loc('boveda')['hay'])==1 and '20261211' not in sh('ls /sdcard/Nimbo/Fotos'),20),[m,r,loc('boveda')])
     otra()
     ok('sin caídas','FATAL EXCEPTION' not in adb('logcat','-d'),''); print(sh(f'dumpsys meminfo {P} | grep -E "TOTAL PSS|TOTAL:"'))
 try: main()
