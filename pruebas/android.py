@@ -8,6 +8,9 @@ def ok(n,c,x=''):
     if c: bien+=1; print('  bien ',n,flush=True)
     else: mal+=1; print('  MAL  ',n,str(x)[:400],flush=True)
 def foto(n): open(f'capturas/{n}.png','wb').write(sp.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout)
+def seve(n):
+    from PIL import Image
+    c=len(Image.open(f'capturas/{n}.png').convert('RGB').resize((270,600)).getcolors(200000)); ok(f'se ve la pantalla {n}',c>60,f'{c} colores')
 def espera(f,s=30):
     fin=time.time()+s
     while time.time()<fin:
@@ -30,7 +33,7 @@ def otra():
     f=espera(lambda:re.findall(r'#local=(\S+)',open(casa+'/log').read()))[-1]; H={'X-Nimbo':'1','X-Nimbo-Local':f}; L='http://127.0.0.1:4850/api/'
     requests.post(L+'local/crear',json={'nombre':'Nube en la compu','clave':'una clave larga 2'},headers=H,timeout=60); os.makedirs(casa+'/Mi nube/Fotos',exist_ok=True); open(casa+'/Mi nube/hola.txt','w').write('hola'); requests.post(L+'releer',json={},headers=H)
     r=loc('local/conectar',{'url':'10.0.2.2','clave':'no es esta'}); ok('cliente: contraseña mala','no es correcta' in r.get('error',''),r)
-    r=loc('local/conectar',{'url':'10.0.2.2','clave':'una clave larga 2'}); ok('cliente: entrar',r.get('ok'),r); sh('input keyevent 3'); abre(); time.sleep(14); foto('06-cliente')
+    r=loc('local/conectar',{'url':'10.0.2.2','clave':'una clave larga 2'}); ok('cliente: entrar',r.get('ok'),r); sh('input keyevent 3'); abre(); time.sleep(14); foto('06-cliente'); seve('06-cliente')
     r=requests.get(L+'accesos',headers=H).json(); ok('la app quedó registrada',any(x.get('app') for x in r['sesiones']),r); reg=adb('logcat','-d','-s','chromium','Nimbo'); ok('sin errores de certificado','ERR_CERT' not in reg,reg[-600:])
     w,h=map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1]); sh(f'input tap {int(w*.9)} {int(h*.94)}'); time.sleep(3); foto('07-cliente-herramientas')
     adb('push','capturas/02-inicio.png','/sdcard/DCIM/Camera/20261224_101010.png'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/Camera/20261224_101010.png'); sh('content call --method scan_volume --uri content://media --arg external_primary'); time.sleep(3)
@@ -44,7 +47,7 @@ def main():
     if API>=30: sh(f'appops set {P} MANAGE_EXTERNAL_STORAGE allow')
     sh('settings put global device_name "Galaxy de prueba"'); adb('logcat','-c'); sh(f'am start -W -n {P}/.Pantalla')
     for p in (4850,4849): adb('forward',f'tcp:1{p}',f'tcp:{p}')
-    ok('abre',espera(ficha)); time.sleep(8); foto('01-bienvenida')
+    ok('abre',espera(ficha)); time.sleep(8); foto('01-bienvenida'); seve('01-bienvenida')
     s=loc('local/situacion'); ok('sin nube',s.get('modo')=='nada',s)
     t=time.time(); r=loc('local/crear',{'nombre':'Nube de Lalo','clave':'una clave larga 1'}); print('     crear tardó %.1f s'%(time.time()-t)); ok('crear',r.get('ok'),r)
     r=espera(lambda:S.post(U+'entrar',json={'clave':'una clave larga 1'},timeout=20)); ok('entrar por conexión cifrada',r is not None and r.status_code==200,r and r.text)
@@ -72,7 +75,7 @@ def main():
             else: ok('en Android viejo se marca solo lectura',n[0]['lectura'],n[0])
     else: print('     este emulador no trae disco virtual')
     print('Pantallas'); sh(f'am force-stop {P}'); adb('logcat','-c'); sh(f'am start -W -n {P}/.Pantalla'); ok('vuelve a abrir con la nube',espera(lambda:loc('local/situacion')['modo']=='principal')); time.sleep(9)
-    foto('02-inicio'); w,h=map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1])
+    foto('02-inicio'); seve('02-inicio'); w,h=map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1])
     for i,n in enumerate(['inicio','archivos','fotos','musica','herramientas']):
         if i: sh(f'input tap {int(w*(i+.5)/5)} {int(h*.94)}'); time.sleep(3); foto(f'03-{n}')
     sh(f'input tap {int(w*.5)} {int(h*.94)}'); time.sleep(2); sh(f'input tap {int(w*.2)} {int(h*.3)}'); time.sleep(3); foto('04-visor'); sh('input keyevent 4'); time.sleep(1.5); foto('05-atras')

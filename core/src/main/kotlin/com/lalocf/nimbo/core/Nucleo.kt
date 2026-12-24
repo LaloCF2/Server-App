@@ -62,8 +62,10 @@ class Nucleo(val plataforma: Plataforma, val puertoSeguro: Int = 4849, val puert
         propio = ServidorHttp(rutas::atender, 24, ::registro).also { it.abrir(puertoPropio, null, true) }
         when (m) { "principal" -> encender(); "relevo" -> { modo = "relevo"; relevo.abrir() }; "cliente" -> modo = "cliente" }
         plataforma.alCambiarModo(modo)
-        reloj.scheduleWithFixedDelay({ seguro { if (modo == "principal" && discos.refrescar()) { indice.revisar(); llavero.guardarEnDiscos() } else if (modo == "nada") discos.refrescar() } }, 3, 8, TimeUnit.SECONDS)
-        reloj.scheduleWithFixedDelay({ seguro { if (modo == "principal") { vigilar(); copias.revisar() } } }, 5, 45, TimeUnit.SECONDS)
+        // Android avisa al conectar un disco, así que ahí solo se revisa de vez en cuando para no gastar batería.
+        val cada = if (plataforma.tipoEquipo == "compu") 8L else 40L
+        reloj.scheduleWithFixedDelay({ seguro { if (modo == "principal" && discos.refrescar()) { indice.revisar(); llavero.guardarEnDiscos() } else if (modo == "nada") discos.refrescar() } }, 3, cada, TimeUnit.SECONDS)
+        reloj.scheduleWithFixedDelay({ seguro { if (modo == "principal") { vigilar(); copias.revisar() } } }, 5, 60, TimeUnit.SECONDS)
         reloj.scheduleWithFixedDelay({ seguro { if (modo == "principal") { archivos.purgar(estado.leer { it.hijo("ajustes").num("papelera", 30) }); indice.revisar(true) } } }, 6, 6, TimeUnit.HOURS)
     }
     private fun seguro(b: () -> Unit) = try { b() } catch (e: Throwable) { registro("Reloj: $e") }

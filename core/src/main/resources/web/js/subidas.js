@@ -18,7 +18,7 @@ let t0=0,b0=0;
 function pinta(n){const van=llevo+n,s=(Date.now()-t0)/1000;$('.hecho',tarj).style.width=(total?van/total*100:0)+'%';$('.m',tarj).textContent=`${tam(van)} de ${tam(total)}${s>1?`, ${tam((van-b0)/s)}/s`:''}`}
 export function subir(v,p,fs,modo){
   fs=[...fs];if(!fs.length)return;
-  for(const f of fs){const sub=f.ruta??(f.webkitRelativePath?f.webkitRelativePath.split('/').slice(0,-1).join('/'):'');cola.push({v,p:(p==='/'?'':p)+(sub?'/'+sub:'')||'/',f:f.archivo||f,modo});total+=(f.archivo||f).size}
+  for(const f of fs){const sub=f.ruta!=null?f.ruta:(f.webkitRelativePath?f.webkitRelativePath.split('/').slice(0,-1).join('/'):'');cola.push({v,p:(p==='/'?'':p)+(sub?'/'+sub:'')||'/',f:f.archivo||f,modo});total+=(f.archivo||f).size}
   if(!activa)corre();
 }
 async function corre(){

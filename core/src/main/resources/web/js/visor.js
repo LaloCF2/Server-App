@@ -19,7 +19,7 @@ export function ver(l,i,ops={}){
     if(Math.abs(dx)<8&&Math.abs(dy)<8){if(Date.now()-ult<300){z=z>1?1:2.6;px=py=0;pone();ult=0}else ult=Date.now()}};
   lona.onwheel=ev=>{if(med&&med.tagName==='IMG'){z=Math.max(1,Math.min(6,z*(ev.deltaY<0?1.2:.83)));if(z===1)px=py=0;pone()}};
   const tecla=ev=>{if($('.telon'))return;if(ev.key==='ArrowRight')va(i+1);else if(ev.key==='ArrowLeft')va(i-1);else if(ev.key==='Escape')sale();else return;ev.stopPropagation()};
-  const sale=vis=()=>{removeEventListener('keydown',tecla,true);e.remove();vis=null};addEventListener('keydown',tecla,true);
+  Nativo&&Nativo.tema&&Nativo.tema(true);const sale=vis=()=>{Nativo&&Nativo.tema&&Nativo.tema(document.documentElement.dataset.tema==='noche');removeEventListener('keydown',tecla,true);e.remove();vis=null};addEventListener('keydown',tecla,true);
   $('[data-c]',e).onclick=()=>history.state&&history.state.visor?history.back():sale();$('[data-b]',e).onclick=()=>bajar(l[i]);$('[data-m]',e).onclick=()=>ops.menu&&ops.menu(l[i],()=>{l.splice(i,1);l.length?va(Math.min(i,l.length-1)):sale()});
   if(!(history.state&&history.state.visor))history.pushState({visor:1},'');sonando()&&l[i].c==='video'&&son.pause();document.body.append(e);va(i);
 }
