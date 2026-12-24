@@ -38,7 +38,8 @@ export async function deArrastre(dt){
   for(const e of es)await ve(e,'');return out;
 }
 const vistas=new Map(),avisar=new Map();
-export const espera=(id,f)=>{if(id)avisar.set(id,f)};
+let despierta=()=>{};export const siEspera=f=>despierta=f;
+export const espera=(id,f)=>{if(id){avisar.set(id,f);despierta()}};
 export function tareas(l){
   for(const t of l){let e=vistas.get(t.id);
     if(t.estado==='espera'||t.estado==='corre'){

@@ -19,7 +19,7 @@ function armazon(){
   main=$('main');$('[data-vive]').onclick=()=>ir('#/h/mudanza');
 }
 const vive=()=>{const d=est.inicio;if(!d)return'';const r=d.relevos.filter(x=>Date.now()-x.visto<180000),v=d.relevos.length;
-  return h`${icoEquipo(d.tipoEquipo)}<span class="crece"><b style="display:block">Vive en ${d.equipo}</b><span class="tenue chico">${r.length?`${r[0].nombre} está de relevo, al día ${hace(r[0].alDia)}`:v?`${d.relevos[0].nombre} no se ve desde ${hace(d.relevos[0].visto)}`:'Sin dispositivo de relevo'}</span></span>`};
+  return h`${icoEquipo(d.tipoEquipo)}<span class="crece"><b style="display:block">Vive en ${d.equipo}</b><span class="tenue chico">${r.length?r[0].alDia?`${r[0].nombre} está de relevo, al día ${hace(r[0].alDia)}`:`${r[0].nombre} está copiando tu nube`:v?`${d.relevos[0].nombre} no se ve desde ${hace(d.relevos[0].visto)}`:'Sin dispositivo de relevo'}</span></span>`};
 
 // ---- Inicio ----
 async function vInicio(){
@@ -199,6 +199,7 @@ async function late(){
     pulso=p}catch(e){}
   ritmo=setTimeout(late,hay?900:est.yo.ligero?9000:6000);
 }
+S.siEspera(()=>{clearTimeout(ritmo);ritmo=setTimeout(late,250)});
 S.siTermina(x=>{late();if(aqui&&(!x.v||x.v===aqui.v)&&!S.subiendo())recarga();else if(!location.hash||location.hash==='#/')recarga()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&main)late()});
 addEventListener('popstate',()=>{if(V.hayVisor())V.cierraVisor()});addEventListener('hashchange',()=>{if(main)ruta()});

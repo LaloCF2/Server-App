@@ -101,7 +101,7 @@ class Nucleo(val plataforma: Plataforma, val puertoSeguro: Int = 4849, val puert
     }
 
     fun serPrincipal(cambio: (Obj) -> Unit) {
-        estado.cambiar(b = cambio); estado.guardar()
+        estado.cambiar { cambio(it); it.hijo("relevos").remove(equipoId) }; estado.guardar()
         equipo.cambiar { it["modo"] = "principal"; it.remove("vinculo"); it.remove("firmaNube"); it["linaje"] = estado.leer { e -> e.txt("linaje") } }; equipo.guardar()
         atrasado = null; congelado = 0
         relevo.cerrar(); encender(); plataforma.alCambiarModo(modo)

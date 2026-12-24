@@ -140,7 +140,7 @@ class Remoto(val url: String, val huella: String?, val ficha: String = "") {
 
     fun pedir(metodo: String, ruta: String, cuerpo: Any? = null, espera: Int = 20_000): Obj {
         val c = conexion(metodo, ruta, espera)
-        if (cuerpo != null) { c.doOutput = true; val b = Json.escribir(cuerpo).toByteArray(); c.setFixedLengthStreamingMode(b.size); c.outputStream.use { it.write(b) } }
+        if (cuerpo != null) { c.doOutput = true; val b = Json.escribir(cuerpo).toByteArray(); c.outputStream.use { it.write(b) } }
         return leer(c)
     }
 
@@ -151,7 +151,8 @@ class Remoto(val url: String, val huella: String?, val ficha: String = "") {
     }
 
     private fun leer(c: HttpURLConnection): Obj {
-        val cod = c.responseCode
+        // En Java de escritorio, un 401 a media subida llega como excepción.
+        val cod = try { c.responseCode } catch (e: HttpRetryException) { throw Falla(e.responseCode(), "La nube pide la contraseña", "entrar") }
         val t = (if (cod < 400) c.inputStream else c.errorStream)?.use { String(it.readBytes()) } ?: ""
         val o = try { Json.leerObj(t) } catch (_: Exception) { obj() }
         if (cod >= 400) throw Falla(cod, o.txt("error", "La nube contestó $cod"), o.txt("clase"))

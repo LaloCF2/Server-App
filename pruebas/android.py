@@ -19,14 +19,31 @@ def espera(f,s=30):
 def ficha():
     r=re.findall(r'Nimbo\s*:\s*local=(\S+)',adb('logcat','-d','-s','Nimbo')); return r[-1] if r else None
 def loc(r,d=None):
-    h={'X-Nimbo':'1','X-Nimbo-Local':ficha()}; u='http://127.0.0.1:4850/api/'+r
+    h={'X-Nimbo':'1','X-Nimbo-Local':ficha()}; u='http://127.0.0.1:14850/api/'+r
     return (requests.post(u,json=d,headers=h,timeout=90) if d is not None else requests.get(u,headers=h,timeout=90)).json()
-U='https://127.0.0.1:4849/api/'
+U='https://127.0.0.1:14849/api/'
+def abre(): sh(f'am force-stop {P}'); adb('logcat','-c'); sh(f'am start -W -n {P}/.Pantalla'); espera(ficha)
+def otra():
+    """La nube en una computadora (la máquina de GitHub) y este Android como cliente, y luego como relevo que toma el mando."""
+    print('Con la nube en otro equipo'); sh('input keyevent 224'); sh('wm dismiss-keyguard'); r=loc('local/salir',{'clave':'una clave larga 1'}); ok('quitar la nube de aquí',r.get('ok') and loc('local/situacion')['modo']=='nada',r)
+    casa='/tmp/nimbo-pc'; os.makedirs(casa+'/discos',exist_ok=True); lg=open(casa+'/log','w+'); q=sp.Popen(['java','-jar','escritorio/build/libs/Nimbo-compu.jar','--abrir=no',f'--casa={casa}',f'--discos={casa}/discos'],stdout=lg,stderr=lg,env={**os.environ,'NIMBO_EQUIPO':'La compu'})
+    f=espera(lambda:re.findall(r'#local=(\S+)',open(casa+'/log').read()))[-1]; H={'X-Nimbo':'1','X-Nimbo-Local':f}; L='http://127.0.0.1:4850/api/'
+    requests.post(L+'local/crear',json={'nombre':'Nube en la compu','clave':'una clave larga 2'},headers=H,timeout=60); os.makedirs(casa+'/Mi nube/Fotos',exist_ok=True); open(casa+'/Mi nube/hola.txt','w').write('hola'); requests.post(L+'releer',json={},headers=H)
+    r=loc('local/conectar',{'url':'10.0.2.2','clave':'no es esta'}); ok('cliente: contraseña mala','no es correcta' in r.get('error',''),r)
+    r=loc('local/conectar',{'url':'10.0.2.2','clave':'una clave larga 2'}); ok('cliente: entrar',r.get('ok'),r); sh('input keyevent 3'); abre(); time.sleep(14); foto('06-cliente')
+    r=requests.get(L+'accesos',headers=H).json(); ok('la app quedó registrada',any(x.get('app') for x in r['sesiones']),r); reg=adb('logcat','-d','-s','chromium','Nimbo'); ok('sin errores de certificado','ERR_CERT' not in reg,reg[-600:])
+    w,h=map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1]); sh(f'input tap {int(w*.9)} {int(h*.94)}'); time.sleep(3); foto('07-cliente-herramientas')
+    adb('push','capturas/02-inicio.png','/sdcard/DCIM/Camera/20261224_101010.png'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/Camera/20261224_101010.png'); sh('content call --method scan_volume --uri content://media --arg external_primary'); time.sleep(3)
+    sh(f'am force-stop {P}'); xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="fotos" value="true" /><boolean name="fotosWifi" value="false" /></map>'
+    sp.run(['adb','shell',f"run-as {P} sh -c 'mkdir -p shared_prefs; cat > shared_prefs/equipo.xml'"],input=xml.encode()); abre(); time.sleep(4); sh(f'cmd jobscheduler run -f {P} 8')
+    ok('respaldo de la cámara',espera(lambda:any('20261224_101010.png' in a for _,_,a in os.walk(casa+'/Mi nube/Fotos')),60),[sh('ls /sdcard/DCIM/Camera'),sh(f'run-as {P} cat shared_prefs/equipo.xml'),list(os.walk(casa+'/Mi nube'))])
+    loc('local/desconectar',{}); r=loc('local/conectar',{'url':'10.0.2.2','clave':'una clave larga 2','relevo':True}); ok('ser relevo',r.get('ok'),r); ok('relevo al día',espera(lambda:loc('local/situacion')['relevo']['estado']=='aldia',90),loc('local/situacion')); abre(); time.sleep(7); foto('08-relevo'); espera(lambda:loc('local/situacion')['relevo']['estado']=='aldia',60)
+    ok('trajo los archivos','hola' in sh('cat /sdcard/Nimbo/hola.txt')); r=loc('local/mando',{'forzar':False}); ok('Android toma el mando',r.get('ok') and loc('local/situacion')['modo']=='principal',r); ok('la compu queda de relevo',espera(lambda:requests.get(L+'local/situacion',headers=H).json()['modo']=='relevo',20)); abre(); time.sleep(8); foto('09-ya-principal'); q.terminate()
 def main():
     adb('install','-r','-g','app/build/outputs/apk/debug/app-debug.apk',t=300)
     if API>=30: sh(f'appops set {P} MANAGE_EXTERNAL_STORAGE allow')
     sh('settings put global device_name "Galaxy de prueba"'); adb('logcat','-c'); sh(f'am start -W -n {P}/.Pantalla')
-    for p in (4850,4849): adb('forward',f'tcp:{p}',f'tcp:{p}')
+    for p in (4850,4849): adb('forward',f'tcp:1{p}',f'tcp:{p}')
     ok('abre',espera(ficha)); time.sleep(8); foto('01-bienvenida')
     s=loc('local/situacion'); ok('sin nube',s.get('modo')=='nada',s)
     t=time.time(); r=loc('local/crear',{'nombre':'Nube de Lalo','clave':'una clave larga 1'}); print('     crear tardó %.1f s'%(time.time()-t)); ok('crear',r.get('ok'),r)
@@ -55,13 +72,13 @@ def main():
             else: ok('en Android viejo se marca solo lectura',n[0]['lectura'],n[0])
     else: print('     este emulador no trae disco virtual')
     print('Pantallas'); sh(f'am force-stop {P}'); adb('logcat','-c'); sh(f'am start -W -n {P}/.Pantalla'); ok('vuelve a abrir con la nube',espera(lambda:loc('local/situacion')['modo']=='principal')); time.sleep(9)
-    if API>=33: sh('input keyevent 4'); time.sleep(1)
     foto('02-inicio'); w,h=map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1])
     for i,n in enumerate(['inicio','archivos','fotos','musica','herramientas']):
-        if i: sh(f'input tap {int(w*(i+.5)/5)} {int(h*.945)}'); time.sleep(3); foto(f'03-{n}')
-    sh(f'input tap {int(w*.5)} {int(h*.945)}'); time.sleep(2); sh(f'input tap {int(w*.2)} {int(h*.3)}'); time.sleep(3); foto('04-visor'); sh('input keyevent 4'); time.sleep(1.5); foto('05-atras')
-    ok('atrás no cierra la app',P in sh('dumpsys activity activities | grep -E "ResumedActivity|mFocusedApp"'))
+        if i: sh(f'input tap {int(w*(i+.5)/5)} {int(h*.94)}'); time.sleep(3); foto(f'03-{n}')
+    sh(f'input tap {int(w*.5)} {int(h*.94)}'); time.sleep(2); sh(f'input tap {int(w*.2)} {int(h*.3)}'); time.sleep(3); foto('04-visor'); sh('input keyevent 4'); time.sleep(1.5); foto('05-atras')
+    ok('atrás no cierra la app',P in sh('dumpsys activity activities | grep -E "ResumedActivity|mFocusedApp"'),sh('dumpsys activity activities | grep -E "ResumedActivity|mFocusedApp"'))
     sh('input keyevent 26'); time.sleep(5); ok('contesta con la pantalla apagada',S.get(U+'yo',timeout=20).json().get('dentro'))
+    otra()
     ok('sin caídas','FATAL EXCEPTION' not in adb('logcat','-d'),''); print(sh(f'dumpsys meminfo {P} | grep -E "TOTAL PSS|TOTAL:"'))
 try: main()
 except Exception: mal+=1; traceback.print_exc()
