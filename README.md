@@ -2,11 +2,13 @@
 
 Tu nube personal en un teléfono, tablet o computadora que ya tienes. Conecta memorias USB, tarjetas SD y discos duros, y entra desde la app o desde cualquier navegador.
 
-**Hecho por LaloCF.** Versión 0.1.0, primera de prueba.
+**Hecho por LaloCF.** Versión 0.2.0, de prueba.
 
 ## Lo que hace
 
 - **Todo en un lugar:** Mi nube y los discos que conectes, con fotos por fecha, música, videos, editor de texto y código, búsqueda, papelera y ZIP.
+- **A tu gusto:** 9 diseños de color o los tuyos, con una aurora de fondo ligera, modo claro, oscuro o automático, y animaciones suaves que puedes acelerar o apagar.
+- **Herramientas:** bóveda cifrada, editor de fotos, álbumes, visor de animaciones de atlas (XML con PNG), versiones anteriores de lo que editas, archivos repetidos, limpieza, copias automáticas, pendientes, portapapeles, códigos QR y mandar cosas a otra pantalla.
 - **Se muda sin perder nada:** la nube no es el dispositivo. Va cifrada en cada disco: lo conectas en otro, escribes tu contraseña y sigue igual. También puedes tener un **relevo** siempre sincronizado que toma el mando con un botón.
 - **Solo tú:** contraseña, conexión cifrada, freno a intentos, lista de dispositivos con acceso y aprobación opcional de cada uno nuevo.
 - **Ligera:** sin publicidad ni servicios de terceros, y se adapta a equipos de gama baja.
@@ -18,6 +20,8 @@ Tu nube personal en un teléfono, tablet o computadora que ya tienes. Conecta me
 3. En otro dispositivo, entra a `http://nimbo.local:4848` o a la dirección que muestra **Conectar otro dispositivo**.
 
 En una computadora con Java 17 o más nuevo: `java -jar Nimbo-compu.jar`.
+
+Si la web no abre, en la app entra a **Herramientas → ¿No abre la web?**: revisa la conexión y te dice qué falta.
 
 ## Límites
 

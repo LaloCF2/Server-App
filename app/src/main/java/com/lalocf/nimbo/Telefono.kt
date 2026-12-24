@@ -103,15 +103,19 @@ class Telefono(private val c: Context) : Plataforma {
     /** Mira el primer byte sin sacarlo de la fila: así un mismo puerto entiende http y https. */
     override fun asomar(s: java.net.Socket): Int? {
         val p = try { ParcelFileDescriptor.fromSocket(s) } catch (e: Exception) { return -1 }
-        return p.use {
-            val f = it.fileDescriptor; val b = ByteArray(1); val fin = System.currentTimeMillis() + 20_000
+        // Hasta Android 9 esto no es una copia: cerrarlo cerraría la conexión, así que se conserva mientras ella viva.
+        if (Build.VERSION.SDK_INT < 29) { synchronized(prestados) { prestados[s] = p }; return primerByte(p.fileDescriptor) }
+        return p.use { primerByte(it.fileDescriptor) }
+    }
+    private val prestados = java.util.WeakHashMap<java.net.Socket, ParcelFileDescriptor>()
+    private fun primerByte(f: java.io.FileDescriptor): Int {
+            val b = ByteArray(1); val fin = System.currentTimeMillis() + 20_000
             while (System.currentTimeMillis() < fin) try {
                 val q = android.system.StructPollfd().apply { fd = f; events = android.system.OsConstants.POLLIN.toShort() }
                 if (android.system.Os.poll(arrayOf(q), 5000) == 0) continue
-                return@use if (android.system.Os.recvfrom(f, b, 0, 1, android.system.OsConstants.MSG_PEEK, null) <= 0) -1 else b[0].toInt() and 255
-            } catch (e: android.system.ErrnoException) { if (e.errno != android.system.OsConstants.EAGAIN && e.errno != android.system.OsConstants.EINTR) return@use -1 }
-            -1
-        }
+                return if (android.system.Os.recvfrom(f, b, 0, 1, android.system.OsConstants.MSG_PEEK, null) <= 0) -1 else b[0].toInt() and 255
+            } catch (e: android.system.ErrnoException) { if (e.errno != android.system.OsConstants.EAGAIN && e.errno != android.system.OsConstants.EINTR) return -1 }
+        return -1
     }
     override fun registro(t: String) { Log.i("Nimbo", t) }
     override fun alCambiarModo(modo: String) { if (modo == "principal" || modo == "relevo") Servicio.encender(c) else Servicio.apagar(c) }
