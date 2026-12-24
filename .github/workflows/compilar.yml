@@ -5,7 +5,9 @@ on:
     inputs:
       publicar: { description: 'Publicar en Releases', type: boolean, default: false }
 permissions: { contents: write }
-concurrency: { group: compilar-${{ github.ref }}, cancel-in-progress: true }
+concurrency:
+  group: compilar-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-latest

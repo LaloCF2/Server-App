@@ -3,7 +3,9 @@ on:
   push: { branches: [desarrollo], paths-ignore: ['**.md'] }
   workflow_dispatch:
 permissions: { contents: write }
-concurrency: { group: android-${{ github.ref }}, cancel-in-progress: true }
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   emulador:
     runs-on: ubuntu-latest

@@ -107,7 +107,7 @@ export function pregunta({titulo,texto='',campo,valor='',boton='Aceptar',mal,tip
     const x=hoja({titulo,cuerpo:h`${texto?h`<p class="tenue" style="margin-bottom:16px">${texto}</p>`:''}${campo?h`<label class="campo"><span>${campo}</span><input type="${tipo}" autofocus autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${pista}" value="${valor}"></label>`:''}`,
       pie:h`<button class="boton" data-x>Cancelar</button><button class="boton ${mal?'peligro':'fuerte'}" data-ok>${boton}</button>`,alCerrar:()=>r(ok)});
     const i=$('input',x.e),listo=()=>{if(i&&!i.value.trim())return i.focus();ok=i?i.value:true;x.cerrar()};
-    $('[data-ok]',x.e).onclick=listo;if(i){i.onkeydown=e=>{if(e.key==='Enter')listo()};if(campo==='Nombre'){const p=valor.lastIndexOf('.');if(p>0)i.setSelectionRange(0,p)}}
+    $('[data-ok]',x.e).onclick=listo;if(i){i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();listo()}};if(campo==='Nombre'){const p=valor.lastIndexOf('.');if(p>0)i.setSelectionRange(0,p)}}
   });
 }
 export const vacio=(i,t,p,b)=>h`<div class="vacio">${ico(i)}<h3>${t}</h3><p>${p}</p>${b||''}</div>`;
