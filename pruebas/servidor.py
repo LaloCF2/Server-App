@@ -78,6 +78,36 @@ g=c.g('galeria',c='foto').json(); ok('fecha por nombre',time.strftime('%Y-%m-%d'
 t=c.tarea(c.p('repetidos')); d=c.g('resultado',id=t['id']).json()['hay']; ok('repetidos',len(d)==1 and len(d[0]['hay'])>=3,d)
 o=c.p('ordenar',v='nube',p='/',por='tipo',prueba=True).json(); ok('ordenar: vista previa',any(x['carpeta']=='Código' for x in o['plan']) and os.path.exists(B+'/a/Mi nube/script.lua'))
 o=c.p('ordenar',v='nube',p='/',por='tipo').json(); ok('ordenar',os.path.exists(B+'/a/Mi nube/Código/script.lua')); c.p('desordenar',v='nube',hechos=o['hechos']); ok('deshacer',os.path.exists(B+'/a/Mi nube/script.lua') and not os.path.exists(B+'/a/Mi nube/Código'))
+print('Web desde cualquier navegador')
+S=requests.Session(); S.verify=False; S.trust_env=False
+t0=time.time(); r=S.get(f'https://{A.ip}:4848/',timeout=10); ok('https en el puerto 4848 contesta al momento',r.status_code==200 and time.time()-t0<3,r.status_code)
+r=S.get(f'http://{A.ip}:4849/',timeout=10,allow_redirects=False); ok('http en el puerto cifrado manda al lugar correcto',r.status_code==301 and r.headers['Location']==f'https://{A.ip}:4849/',r.headers)
+ok('la puerta sigue en http','puerta.js' in S.get(f'http://{A.ip}:4848/').text)
+k=socket.create_connection((A.ip,4849)); k.close()
+try: requests.get(f'https://{A.ip}:4849/',proxies={'https':None},verify=True,timeout=5)
+except requests.exceptions.SSLError: pass
+v=c.g('revision').json(); ok('revisión de la web',v['prueba'] and all(x['ok'] for x in v['prueba']) and v['visitas'],v)
+print('Herramientas nuevas')
+c.p('texto',v='nube',p='/v.lua',texto='uno'); c.p('texto',v='nube',p='/v.lua',texto='dos'); q=c.g('versiones',v='nube',p='/v.lua').json()['hay']; ok('versión anterior',len(q)==1 and c.g('version',v='nube',p='/v.lua',f=q[0]['f']).json()['texto']=='uno',q)
+t=c.tarea(c.p('huella',v='nube',p='/Fotos/IMG_20240131_101112.jpg')); ok('huella',c.g('resultado',id=t['id']).json()['hay']['sha']==hashlib.sha256(big).hexdigest(),t)
+c.p('carpeta',v='nube',p='/',n='Vacia'); c.p('carpeta',v='nube',p='/Vacia',n='adentro'); c.sube('nube','/','Thumbs.db',b'x'); l=c.g('limpieza').json(); ok('limpieza ve lo que sobra',any(x['p']=='/Vacia' for x in l['carpetas']) and any(x['p']=='/Thumbs.db' for x in l['basura']),l)
+c.p('limpiar',que=['carpetas','basura']); ok('limpieza',not os.path.exists(B+'/a/Mi nube/Vacia') and not os.path.exists(B+'/a/Mi nube/Thumbs.db') and os.path.exists(B+'/a/Mi nube/Fotos'))
+i=c.p('album',que='crear',n='Viaje',hay=[{'v':'nube','p':'/Fotos/IMG_20240131_101112.jpg'}]).json()['id']; c.p('color',v='nube',p='/Fotos',c='musica'); c.p('renombrar',v='nube',p='/Fotos',n='Mis fotos')
+ok('álbum sigue al archivo',c.g('album',id=i).json()['hay'][0]['p']=='/Mis fotos/IMG_20240131_101112.jpg'); ok('color sigue a la carpeta',[x for x in c.g('lista',v='nube',p='/').json()['hay'] if x['n']=='Mis fotos'][0].get('k')=='musica'); c.p('renombrar',v='nube',p='/Mis fotos',n='Fotos')
+c.p('pendiente',t='Revisar port'); w=c.g('pendientes').json()['hay'][0]; c.p('pendiente',id=w['id'],ok=True); ok('pendientes',c.g('pendientes').json()['hay'][0]['ok'])
+o=C(A.ip); o.p('entrar',clave=CL,nombre='Tele'); o.g('pulso'); c.g('pulso'); w=[x for x in c.g('vivos').json()['hay'] if x['nombre']=='Tele']; ok('ve sus otros dispositivos',len(w)==1,c.g('vivos').text)
+c.p('enviar',a=w[0]['id'],v='nube',p='/v.lua'); w=o.g('pulso').json()['para']; ok('mandar a otra pantalla',w and w[0]['p']=='/v.lua' and not o.g('pulso').json()['para'],w); o.p('salir')
+print('Bóveda'); ok('crear',c.p('boveda',que='crear',clave='4321').status_code==200); sec=random.Random(9).randbytes(200_001); c.sube('nube','/Privado','secreto.jpg',sec); c.sube('nube','/Privado','vacio.txt',b'')
+t=c.tarea(c.p('boveda',que='meter',v='nube',ps=['/Privado'])); h=c.g('boveda').json()['hay']; ok('guardar',t['estado']=='lista' and len(h)==2 and not os.path.exists(B+'/a/Mi nube/Privado'),(t,h))
+cr=b''.join(open(B+'/a/Mi nube/.boveda/'+f,'rb').read() for f in os.listdir(B+'/a/Mi nube/.boveda')); ok('no se ve nada desde fuera',b'secreto' not in cr and sec[:64] not in cr and sec[70000:70064] not in cr)
+z=[x for x in h if x['n']=='secreto.jpg'][0]['id']; u=c.b+'boveda/archivo'; ok('abrir',c.s.get(u,params={'id':z}).content==sec); ok('adelantar',c.s.get(u,params={'id':z},headers={'Range':'bytes=65000-140000'}).content==sec[65000:140001]); ok('el final',c.s.get(u,params={'id':z},headers={'Range':'bytes=-10'}).content==sec[-10:])
+o=C(A.ip); o.p('entrar',clave=CL); ok('otra sesión no la ve',o.g('boveda').json()['hay'] is None and o.g('boveda/archivo',id=z).status_code==403); ok('clave mala',o.p('boveda',que='abrir',clave='0000').status_code==401); ok('clave buena',o.p('boveda',que='abrir',clave='4321').status_code==200 and len(o.g('boveda').json()['hay'])==2); o.p('boveda',que='cerrar'); ok('cerrar',o.g('boveda').json()['abierta'] is False); o.p('salir')
+f=B+'/a/Mi nube/.boveda/'+z; d=bytearray(open(f,'rb').read()); d[70100]^=1; open(f,'wb').write(d)
+try: dan=c.s.get(u,params={'id':z}).content
+except requests.exceptions.RequestException: dan=b''
+ok('si lo alteran se nota',dan!=sec and len(dan)<len(sec)); d[70100]^=1; open(f,'wb').write(d)
+ok('cambiar clave',c.p('boveda',que='clave',vieja='4321',clave='9876').status_code==200); t=c.tarea(c.p('boveda',que='sacar',ids=[z],v2='nube',p2='/')); ok('sacar',open(B+'/a/Mi nube/secreto.jpg','rb').read()==sec)
+c.p('borrar',v='nube',ps=['/secreto.jpg','/v.lua'],definitivo=True)
 print('Discos'); os.makedirs(B+'/dA/USB negra'); os.makedirs(B+'/dA/USB negra/Mods'); open(B+'/dA/USB negra/Mods/a.lua','w').write('x'*70000)
 for _ in range(120):
     n=c.g('discos').json()['nuevos']
@@ -106,7 +136,8 @@ s=T.loc('local/situacion'); ok('la tablet reconoce la nube en el disco',s['traen
 ok('contraseña mala',T.loc('local/retomar',{'huella':hu,'clave':'mala mala'}).get('error')=='La contraseña no coincide')
 ok('retomar',T.loc('local/retomar',{'huella':hu,'clave':CL}).get('ok'))
 c2=C(T.ip); c2.s.cookies.set('nimbo',c.s.cookies.get('nimbo')); ok('la sesión de antes sigue sirviendo',c2.g('yo').json()['dentro'])
-i=c2.g('inicio').json(); ok('mismo nombre, favoritos y disco',i['nombre']=='Nube de Lalo' and any(f['v']==u and f['hay'] for f in i['favoritos']) and any(x['nombre']=='Disco de mods' and x['conectado'] for x in i['discos'])); ok('misma nota',c2.g('notas').json()['hay'][0]['texto']=='hola nota')
+i=c2.g('inicio').json(); ok('la bóveda también viaja',c2.p('boveda',que='abrir',clave='9876').status_code==200)
+ok('mismo nombre, favoritos y disco',i['nombre']=='Nube de Lalo' and any(f['v']==u and f['hay'] for f in i['favoritos']) and any(x['nombre']=='Disco de mods' and x['conectado'] for x in i['discos'])); ok('misma nota',c2.g('notas').json()['hay'][0]['texto']=='hola nota')
 import ssl
 hc=lambda ip: hashlib.sha256(ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate((ip,4849)))).hexdigest(); ok('mismo certificado',hc(T.ip)==c2.g('hola').json()['huella'])
 for _ in range(900):

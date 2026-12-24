@@ -17,18 +17,20 @@ class Red(private val n: Nucleo) {
         private const val PREGUNTA = "NIMBO1?"
 
         fun direcciones(): List<Pair<String, String>> {
-            val out = ArrayList<Pair<String, String>>()
+            val out = ArrayList<Pair<String, String>>(); val orden = HashMap<String, Int>()
             try {
                 for (i in NetworkInterface.getNetworkInterfaces()) {
                     if (!i.isUp || i.isLoopback) continue
                     for (a in i.inetAddresses) if (a is Inet4Address && !a.isLinkLocalAddress) {
+                        // El Wi-Fi y el cable van primero: una VPN también tiene dirección, pero nadie más la alcanza.
+                        orden[a.hostAddress!!] = if (Regex("(wlan|swlan|ap|eth|en|wl|p).*").matches(i.name)) 0 else if (i.name.startsWith("tun") || i.name.startsWith("ppp")) 2 else 1
                         val b = a.address; val cg = (b[0].toInt() and 255) == 100 && (b[1].toInt() and 255) in 64..127
                         val movil = i.name.startsWith("rmnet") || i.name.startsWith("ccmni")
                         if (cg && !movil) out.add(a.hostAddress!! to "fuera") else if (a.isSiteLocalAddress && !movil) out.add(a.hostAddress!! to "casa")
                     }
                 }
             } catch (_: Exception) {}
-            return out.sortedBy { if (it.second == "casa") 0 else 1 }
+            return out.sortedBy { (if (it.second == "casa") 0 else 10) + (orden[it.first] ?: 1) }
         }
 
         private fun difusiones(): List<InetAddress> {

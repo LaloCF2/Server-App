@@ -50,7 +50,7 @@ class Indice(private val n: Nucleo) {
 
     private fun recorrer(v: Volumen, desde: File): List<Item> {
         val out = ArrayList<Item>()
-        val saltar = setOf(OCULTA, "LOST.DIR", "lost+found", "System Volume Information", "\$RECYCLE.BIN", ".thumbnails", ".Trash-1000", ".Trashes", ".Spotlight-V100", ".fseventsd")
+        val saltar = setOf(OCULTA, ".boveda", "LOST.DIR", "lost+found", "System Volume Information", "\$RECYCLE.BIN", ".thumbnails", ".Trash-1000", ".Trashes", ".Spotlight-V100", ".fseventsd")
         val r = v.raiz.path; val raiz = desde.toPath()
         // Un disco que está dentro de otro ("Mi nube" en el almacenamiento) se lee una sola vez: si no, sus archivos parecerían repetidos.
         val otros = n.discos.todos().filter { it.id != v.id }.map { it.raiz.toPath() }.toSet()
@@ -122,12 +122,12 @@ class Indice(private val n: Nucleo) {
     private inline fun cada(f: (String, Item) -> Unit) { for ((v, l) in vols) for (i in l) f(v, i) }
     private fun json(v: String, i: Item) = obj("v" to v, "p" to i.ruta, "n" to i.nom, "d" to i.esDir, "t" to i.tam, "m" to i.fecha, "c" to i.clase)
 
-    fun buscar(q: String, clase: String, vol: String, max: Int): Lista {
-        val ps = plano(q).split(' ').filter { it.isNotEmpty() }; if (ps.isEmpty() && clase.isEmpty()) return lista()
+    fun buscar(q: String, clase: String, vol: String, max: Int, minimo: Long = 0, desde: Long = 0): Lista {
+        val ps = plano(q).split(' ').filter { it.isNotEmpty() }; if (ps.isEmpty() && clase.isEmpty() && minimo == 0L && desde == 0L) return lista()
         class R(val v: String, val i: Item, val s: Int)
         val r = ArrayList<R>()
         cada { v, i ->
-            if ((vol.isEmpty() || v == vol) && (clase.isEmpty() || i.clase == clase)) {
+            if ((vol.isEmpty() || v == vol) && (clase.isEmpty() || i.clase == clase) && i.tam >= minimo && i.fecha >= desde) {
                 val t = plano(i.nom)
                 if (ps.all { it in t }) r.add(R(v, i, if (ps.isEmpty()) 0 else (if (t.startsWith(ps[0])) 2 else 0) + (if (t.substringBeforeLast('.') == ps.joinToString(" ")) 4 else 0) + if (i.esDir) 1 else 0))
             }
@@ -139,6 +139,12 @@ class Indice(private val n: Nucleo) {
     fun galeria(clases: Set<String>, desde: Int, cuantos: Int, vol: String): Obj {
         val r = galeriaOrdenada(clases, vol)
         return obj("total" to r.size, "hay" to r.drop(desde).take(cuantos).map { (v, i) -> obj("v" to v, "p" to i.ruta, "n" to i.nom, "t" to i.tam, "m" to i.tomada, "c" to i.clase) })
+    }
+    /** Fotos y videos de este mismo día en años anteriores. */
+    fun unDiaComoHoy(): Lista {
+        val h = Calendar.getInstance(); val c = Calendar.getInstance()
+        return lista(galeriaOrdenada(setOf("foto", "video"), "").filter { (_, i) -> c.timeInMillis = i.tomada; c[Calendar.MONTH] == h[Calendar.MONTH] && c[Calendar.DAY_OF_MONTH] == h[Calendar.DAY_OF_MONTH] && c[Calendar.YEAR] < h[Calendar.YEAR] }
+            .take(60).map { (v, i) -> obj("v" to v, "p" to i.ruta, "n" to i.nom, "t" to i.tam, "m" to i.tomada, "c" to i.clase) })
     }
     @Volatile private var memo: Triple<String, Long, List<Pair<String, Item>>>? = null
     private fun galeriaOrdenada(clases: Set<String>, vol: String): List<Pair<String, Item>> {

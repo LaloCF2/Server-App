@@ -27,6 +27,7 @@ class Nucleo(val plataforma: Plataforma, val puertoSeguro: Int = 4849, val puert
     val archivos = Archivos(this)
     val relevo = Relevo(this)
     val copias = Copias(this)
+    val boveda = Boveda(this)
     val rutas = Rutas(this)
     private var publico: ServidorHttp? = null
     private var propio: ServidorHttp? = null
@@ -114,8 +115,9 @@ class Nucleo(val plataforma: Plataforma, val puertoSeguro: Int = 4849, val puert
         val id = estado.leer { Cripto.Identidad(Cripto.de64(it.txt("cert")), Cripto.de64(it.txt("llave"))) }
         huella = id.huella; modo = "principal"
         llavero.olvidarEscritos(); discos.refrescar(); indice.revisar()
-        val s = ServidorHttp(rutas::atender, if (plataforma.gamaBaja) 32 else 80, ::registro)
-        try { s.abrir(puertoSeguro, Cripto.contextoServidor(id)); s.abrir(puertoClaro, null) }
+        val s = ServidorHttp(rutas::atender, if (plataforma.gamaBaja) 32 else 80, ::registro, plataforma::asomar, rutas::avisoCertificado); val tls = Cripto.contextoServidor(id)
+        rutas.avisoPuertos = ""
+        try { s.abrir(puertoSeguro, tls); s.abrir(puertoClaro, tls) }
         catch (e: java.io.IOException) { registro("Puertos ocupados: $e"); rutas.avisoPuertos = "Otra app está usando los puertos $puertoClaro o $puertoSeguro" }
         publico = s; red = Red(this).also { it.abrir() }
         try { reloj.execute { seguro { llavero.guardarEnDiscos() } } } catch (_: RejectedExecutionException) {}
@@ -183,6 +185,13 @@ class Nucleo(val plataforma: Plataforma, val puertoSeguro: Int = 4849, val puert
         return null
     }
 
+    /** Con poca batería o mucho calor, lo que puede esperar, espera. */
+    fun cansado(): Boolean {
+        if (!estado.leer { it.hijo("ajustes").si("cuidar", true) }) return false
+        val s = plataforma.salud(); val b = s["bateria"] as? Number; val t = s["temperatura"] as? Number
+        return (b != null && b.toInt() < 15 && s["cargando"] != true) || (t != null && t.toDouble() >= 44)
+    }
+
     fun hola() = obj("nimbo" to 1, "id" to idNube, "nombre" to estado.leer { it["nombre"] }, "epoca" to epoca, "equipo" to nombreEquipo, "equipoId" to equipoId,
         "tipo" to plataforma.tipoEquipo, "puerto" to puertoSeguro, "claro" to puertoClaro, "huella" to huella)
 
@@ -215,7 +224,7 @@ class Copias(private val n: Nucleo) {
     private val hechas = ConcurrentHashMap<String, String>()
 
     fun revisar() {
-        if (n.congelado > System.currentTimeMillis() || n.restaurando) return
+        if (n.congelado > System.currentTimeMillis() || n.restaurando || n.cansado()) return
         val ya = System.currentTimeMillis()
         for (c in n.estado.leer { it.hijos("copias").map { c -> LinkedHashMap(c) } }) {
             val cada = when (c.txt("cada")) { "hora" -> 3_600_000L; "dia" -> 86_400_000L; "semana" -> 604_800_000L; else -> continue }

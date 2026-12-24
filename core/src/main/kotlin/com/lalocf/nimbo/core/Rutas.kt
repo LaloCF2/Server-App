@@ -64,7 +64,7 @@ class Rutas(private val n: Nucleo) {
             l.add(obj("id" to Cripto.hex(Cripto.bytes(6)), "hash" to Cripto.sha(ficha), "nombre" to nombre, "app" to j.si("app"), "creada" to ya, "vista" to ya, "ip" to ip, "ok" to !aprobar))
             while (l.size > 60) l.remove(l.minByOrNull { it.num("vista") }) } }
         n.anotar("entrada", if (aprobar) "$nombre quiere entrar y espera tu permiso" else "$nombre entró a tu nube")
-        return Respuesta.json(obj("ficha" to if (j.si("app")) ficha else "", "id" to n.idNube, "nombre" to n.estado.leer { it["nombre"] }, "espera" to aprobar)).con("Set-Cookie", galleta(p, ficha))
+        return Respuesta.json(obj("ficha" to if (j.si("app")) ficha else "", "id" to n.idNube, "nombre" to n.estado.leer { it["nombre"] }, "espera" to aprobar)).con("Set-Cookie", galleta(p, ficha)).also { visita(ip, "entro", p.cab["user-agent"]) }
     }
     private fun galleta(p: Pedido, f: String) = "nimbo=$f; Path=/; HttpOnly; SameSite=Strict; Max-Age=${if (f.isEmpty()) 0 else 31_536_000}" + if (p.seguro) "; Secure" else ""
 
@@ -98,7 +98,28 @@ class Rutas(private val n: Nucleo) {
     }
 
     private fun yo(q: Quien?) = obj("dentro" to (q != null && q.tipo != "espera"), "espera" to (q?.tipo == "espera"), "tipo" to q?.tipo, "sesion" to q?.sesion, "modo" to n.modo,
-        "nombre" to n.estado.leer { it["nombre"] }, "equipo" to n.nombreEquipo, "tipoEquipo" to n.plataforma.tipoEquipo, "version" to VERSION, "ligero" to n.plataforma.gamaBaja, "compu" to (n.plataforma.tipoEquipo == "compu"))
+        "nombre" to n.estado.leer { it["nombre"] }, "equipo" to n.nombreEquipo, "tipoEquipo" to n.plataforma.tipoEquipo, "version" to VERSION, "ligero" to n.plataforma.gamaBaja, "color" to n.estado.leer { it.hijo("ajustes")["color"] }, "propio" to n.estado.leer { it.hijo("ajustes")["propio"] }, "compu" to (n.plataforma.tipoEquipo == "compu"))
+
+    // ---- Quién ha intentado entrar por la web y hasta dónde llegó ----
+
+    private class Visita(var paso: String, var quien: String, var f: Long)
+    private val visitas = ConcurrentHashMap<String, Visita>()
+    private fun visita(ip: String, paso: String, agente: String?) {
+        val v = visitas.computeIfAbsent(ip) { Visita(paso, "", 0) }; v.f = System.currentTimeMillis()
+        // El navegador revisa el certificado y corta varias veces: eso no borra que la página ya haya abierto.
+        if (paso != "aviso" || v.paso == "puerta") v.paso = paso
+        if (agente != null) v.quien = agente(agente)
+        if (visitas.size > 200) visitas.entries.minByOrNull { it.value.f }?.let { visitas.remove(it.key) }
+    }
+    fun avisoCertificado(ip: String) = visita(ip, "aviso", null)
+
+    private fun revision(): Obj {
+        val prueba = Red.direcciones().filter { it.second == "casa" }.map { (ip, _) ->
+            fun abre(p: Int) = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, p), 1500); true } } catch (e: java.io.IOException) { false }
+            obj("ip" to ip, "ok" to (abre(n.puertoClaro) && abre(n.puertoSeguro)))
+        }
+        return obj("aviso" to avisoPuertos, "prueba" to prueba, "visitas" to visitas.entries.sortedByDescending { it.value.f }.take(12).map { (ip, v) -> obj("ip" to ip, "paso" to v.paso, "quien" to v.quien, "f" to v.f) }, "http" to n.estado.leer { it.hijo("ajustes").si("http") }, "claro" to n.puertoClaro, "puerto" to n.puertoSeguro, "nombre" to n.nombreLocal)
+    }
 
     // ---- Interfaz ----
 
@@ -106,6 +127,9 @@ class Rutas(private val n: Nucleo) {
     private val CSP = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
     private fun web(p: Pedido, propio: Boolean): Respuesta {
+        // Alguien escribió http:// en el puerto cifrado: se le manda al lugar correcto en vez de dejarlo colgado.
+        if (!propio && !p.seguro && p.puertoLocal == n.puertoSeguro) return Respuesta(301, "text/plain").con("Location", "https://" + (p.cab["host"]?.takeIf { Regex("[A-Za-z0-9.:-]+").matches(it) } ?: "nimbo.local:${n.puertoSeguro}") + "/").apply { bytes = ByteArray(0) }
+        if (!propio && p.ruta == "/") visita(p.ip.hostAddress ?: "", if (p.seguro) "pagina" else "puerta", p.cab["user-agent"])
         if (p.metodo != "GET" && p.metodo != "HEAD") throw Falla(404, "No existe")
         var r = if (p.ruta == "/" || '.' !in p.ruta.substringAfterLast('/')) "/index.html" else p.ruta
         if (!propio && !p.seguro && r == "/index.html" && !n.estado.leer { it.hijo("ajustes").si("http") }) r = "/puerta.html"
@@ -124,9 +148,9 @@ class Rutas(private val n: Nucleo) {
     private val enMini = java.util.concurrent.Semaphore(if (n.plataforma.gamaBaja) 1 else 3)
 
     private fun leer(p: Pedido, r: String, q: Quien): Respuesta = when (r) {
-        "pulso" -> Respuesta.json(obj("rev" to n.estado.rev, "indice" to n.indice.version, "tareas" to n.tareas.json(),
+        "pulso" -> { vivos[q.sesion] = System.currentTimeMillis(); Respuesta.json(obj("rev" to n.estado.rev, "indice" to n.indice.version, "tareas" to n.tareas.json(),
             "discos" to (n.discos.todos().map { it.id + n.indice.listo(it.id) } + n.discos.sueltos.map { it.f.huella }).joinToString(","),
-            "congelado" to (n.congelado > System.currentTimeMillis()), "esperan" to n.estado.leer { e -> e.hijos("sesiones").filter { !it.si("ok", true) }.map { obj("id" to it["id"], "nombre" to it["nombre"], "ip" to it["ip"]) } }))
+            "congelado" to (n.congelado > System.currentTimeMillis()), "para" to paraMi(q.sesion), "esperan" to n.estado.leer { e -> e.hijos("sesiones").filter { !it.si("ok", true) }.map { obj("id" to it["id"], "nombre" to it["nombre"], "ip" to it["ip"]) } })) }
         "inicio" -> Respuesta.json(n.discos.json().also { d ->
             d["favoritos"] = n.estado.leer { e -> lista(e.hijos("favoritos").map { LinkedHashMap(it) }) }.onEach { marca(it) }
             d["recientes"] = n.estado.leer { e -> lista(e.hijos("recientes").map { LinkedHashMap(it) }) }.filter { marca(it) }.take(16)
@@ -140,7 +164,7 @@ class Rutas(private val n: Nucleo) {
         "mini" -> mini(p)
         "subir" -> Respuesta.json(obj("tengo" to n.archivos.vaPor(p["v"], p["id"])))
         "texto" -> Respuesta.json(n.archivos.leerTexto(p["v"], p["p"]))
-        "buscar" -> Respuesta.json(obj("hay" to n.indice.buscar(p["q"], p["c"], p["v"], 200)))
+        "buscar" -> Respuesta.json(obj("hay" to n.indice.buscar(p["q"], p["c"], p["v"], 200, p["min"].toLongOrNull() ?: 0, p["desde"].toLongOrNull() ?: 0)))
         "galeria" -> Respuesta.json(n.indice.galeria(p["c"].split(',').toSet(), p["desde"].toIntOrNull() ?: 0, (p["cuantos"].toIntOrNull() ?: 200).coerceIn(1, 1000), p["v"]))
         "grandes" -> Respuesta.json(obj("hay" to n.indice.grandes(p["v"], 60)))
         "pesos" -> Respuesta.json(obj("hay" to n.indice.carpetas(p["v"], p["p"].ifEmpty { "/" })))
@@ -149,6 +173,20 @@ class Rutas(private val n: Nucleo) {
             Respuesta.flujo("application/zip") { o -> n.archivos.zipAl(p["v"], l, o) }.con("Content-Disposition", dispo("attachment", (if (l.size == 1) l[0].substringAfterLast('/').ifEmpty { "disco" } else "Nimbo") + ".zip")) }
         "tareas" -> Respuesta.json(obj("hay" to n.tareas.json()))
         "resultado" -> Respuesta.json(obj("hay" to (n.tareas.ver(p["id"])?.resultado ?: throw Falla(404, "Ese resultado ya no está"))))
+        "revision" -> Respuesta.json(revision())
+        "hoy" -> Respuesta.json(obj("hay" to n.indice.unDiaComoHoy()))
+        "limpieza" -> Respuesta.json(n.archivos.limpieza())
+        "versiones" -> Respuesta.json(obj("hay" to n.archivos.versiones(p["v"], p["p"])))
+        "version" -> Respuesta.json(obj("texto" to n.archivos.version(p["v"], p["p"], p["f"].toLongOrNull() ?: 0)))
+        "pendientes" -> Respuesta.json(obj("hay" to n.estado.leer { e -> lista(e.hijos("pendientes").map { LinkedHashMap(it) }) }))
+        "vivos" -> Respuesta.json(obj("hay" to cercanos(q.sesion)))
+        "albumes" -> Respuesta.json(obj("hay" to n.estado.leer { e -> e.hijos("albumes").map { a -> obj("id" to a["id"], "nombre" to a["nombre"], "cuantos" to a.hijos("hay").size, "hay" to a.hijos("hay").map { LinkedHashMap(it) }) } }.map { a ->
+            @Suppress("UNCHECKED_CAST") val l = a["hay"] as List<Obj>; a["portada"] = l.firstOrNull { marca(it) && it.txt("c") in setOf("foto", "video") }; a.remove("hay"); a }))
+        "album" -> { val a = n.estado.leer { e -> e.hijos("albumes").find { it.txt("id") == p["id"] }?.let { a -> a.txt("nombre") to a.hijos("hay").map { LinkedHashMap(it) } } } ?: throw Falla(404, "Ese álbum ya no existe")
+            Respuesta.json(obj("nombre" to a.first, "hay" to a.second.filter { marca(it) }, "faltan" to a.second.count { it["hay"] == false })) }
+        "boveda" -> Respuesta.json(n.boveda.situacion(q.sesion))
+        "boveda/archivo" -> { val (i, r) = n.boveda.leer(q.sesion, p["id"]); r.con("Content-Disposition", dispo(if (p["bajar"] == "1") "attachment" else "inline", i.txt("n"))).con("Cache-Control", "no-store").also { if (Clase.ext(i.txt("n")) != "pdf") it.con("Content-Security-Policy", "sandbox; default-src 'none'; media-src 'self'; img-src 'self' data:") } }
+        "boveda/mini" -> Respuesta.datos(n.boveda.mini(q.sesion, p["id"]) ?: throw Falla(404, "Sin miniatura"), "image/jpeg").con("Cache-Control", "no-store")
         "notas" -> Respuesta.json(obj("hay" to n.estado.leer { e -> lista(e.hijos("notas").map { LinkedHashMap(it) }) }))
         "copias" -> Respuesta.json(obj("hay" to n.estado.leer { e -> lista(e.hijos("copias").map { LinkedHashMap(it) }) }))
         "accesos" -> Respuesta.json(obj("yo" to q.sesion, "sesiones" to n.estado.leer { e -> e.hijos("sesiones").sortedByDescending { it.num("vista") }.map { s -> LinkedHashMap(s).also { it.remove("hash") } } }, "relevos" to relevos(),
@@ -227,6 +265,36 @@ class Rutas(private val n: Nucleo) {
             "repetidos" -> return tarea(n.tareas.lanzar("Buscar repetidos") { t -> n.indice.repetidos(t) })
             "cancelar" -> n.tareas.ver(j.txt("id"))?.cancelada = true
             "releer" -> { n.discos.refrescar(); n.indice.revisar(true) }
+            "limpiar" -> return Respuesta.json(obj("cuantos" to n.archivos.limpiar((j["que"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet())))
+            "huella" -> return tarea(n.archivos.huella(v, ru))
+            "enviar" -> enviar(j, q)
+            "pendiente" -> n.estado.cambiar { e -> val l = e.hijos("pendientes"); val id = j.txt("id")
+                when { j.si("borrar") -> l.removeAll { it.txt("id") == id }; j.si("hechos") -> l.removeAll { it.si("ok") }
+                    id.isNotEmpty() -> l.find { it.txt("id") == id }?.let { x -> if ("ok" in j) x["ok"] = j.si("ok"); if ("t" in j) x["t"] = j.txt("t").take(500) }
+                    j.txt("t").isNotBlank() -> { l.add(0, obj("id" to Cripto.ficha(6), "t" to j.txt("t").trim().take(500), "ok" to false, "f" to System.currentTimeMillis())); while (l.size > 300) l.removeAt(l.size - 1) } } }
+            "color" -> { val c = j.txt("c"); if (c.isNotEmpty() && c !in setOf("foto", "video", "musica", "doc", "codigo", "zip", "app", "otro")) throw Falla(400, "Ese color no existe")
+                n.estado.cambiar { e -> val k = "$v|${n.discos.pedir(v).let { d -> d.relativa(d.ruta(ru)) }}"; if (c.isEmpty()) e.hijo("colores").remove(k) else e.hijo("colores")[k] = c } }
+            "album" -> { val id = j.txt("id"); val hay = (j["hay"] as? List<*>)?.filterIsInstance<Map<String, Any?>>()?.map { obj("v" to it["v"], "p" to it["p"]) } ?: emptyList()
+                fun mismo(a: Obj, b: Obj) = a.txt("v") == b.txt("v") && a.txt("p") == b.txt("p")
+                val nuevo = n.estado.cambiar { e -> val l = e.hijos("albumes"); val a = l.find { it.txt("id") == id }
+                    when (j.txt("que")) {
+                        "crear" -> { val x = obj("id" to Cripto.ficha(6), "nombre" to j.txt("n").trim().take(60).ifEmpty { "Álbum" }, "hay" to lista(hay)); l.add(0, x); x.txt("id") }
+                        "borrar" -> { l.removeAll { it.txt("id") == id }; "" }
+                        "nombre" -> { a?.set("nombre", j.txt("n").trim().take(60).ifEmpty { a.txt("nombre") }); id }
+                        "agregar" -> { if (a == null) throw Falla(404, "Ese álbum ya no existe"); val h = a.hijos("hay"); hay.forEach { x -> if (h.none { mismo(it, x) }) h.add(x) }; id }
+                        "quitar" -> { a?.hijos("hay")?.removeAll { x -> hay.any { mismo(it, x) } }; id }
+                        else -> throw Falla(400, "No entendí") } }
+                return Respuesta.json(obj("id" to nuevo)) }
+            "boveda" -> { val b = n.boveda; val ids = (j["ids"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(); val fr = "boveda" + (p.ip.hostAddress ?: "")
+                when (j.txt("que")) {
+                    "crear" -> b.crear(q.sesion, j.txt("clave"))
+                    "abrir" -> { frenar(fr); if (!b.abrir(q.sesion, j.txt("clave"))) { fallo(fr); throw Falla(401, "Esa no es la clave de la bóveda") }; intentos.remove(fr) }
+                    "cerrar" -> b.cerrar(q.sesion)
+                    "meter" -> return tarea(b.meter(q.sesion, v, rutasDe(j)))
+                    "sacar" -> return tarea(b.sacar(q.sesion, ids, j.txt("v2"), j.txt("p2")))
+                    "borrar" -> b.borrar(q.sesion, ids)
+                    "clave" -> { frenar(fr); if (!b.cambiar(q.sesion, j.txt("vieja"), j.txt("clave"))) { fallo(fr); throw Falla(401, "La clave actual no es correcta") } }
+                    else -> throw Falla(400, "No entendí") } }
             "favorito" -> n.estado.cambiar { e -> val l = e.hijos("favoritos"); if (!l.removeAll { it.txt("v") == v && it.txt("p") == ru }) l.add(obj("v" to v, "p" to ru, "d" to j.si("d"))) }
             "reciente" -> n.estado.cambiar(false) { e -> val l = e.hijos("recientes"); l.removeAll { it.txt("v") == v && it.txt("p") == ru }; l.add(0, obj("v" to v, "p" to ru, "f" to System.currentTimeMillis())); while (l.size > 40) l.removeAt(l.size - 1) }
             "nota" -> n.estado.cambiar { e -> val l = e.hijos("notas"); val id = j.txt("id")
@@ -263,12 +331,26 @@ class Rutas(private val n: Nucleo) {
             "codigo" -> { val c = (100_000 + java.security.SecureRandom().nextInt(900_000)).toString(); codigo = Triple(c, System.currentTimeMillis() + 300_000, 0); return Respuesta.json(direcciones().also { it["codigo"] = c; it["vence"] = System.currentTimeMillis() + 300_000 }) }
             "clave" -> { val ip = "clave" + (p.ip.hostAddress ?: ""); frenar(ip); if (!n.claveBuena(j.txt("vieja"))) { fallo(ip); throw Falla(401, "La contraseña actual no es correcta") }; n.exigirClave(j.txt("nueva"))
                 n.ponerClave(j.txt("nueva")); n.estado.cambiar { e -> e.hijos("sesiones").removeAll { it.txt("id") != q.sesion }; e["fichaRelevo"] = Cripto.ficha() }; n.anotar("clave", "Cambiaste la contraseña") }
-            "ajustes" -> { val a = j["ajustes"] as? Obj ?: obj(); val si = setOf("papelera", "http", "aprobar", "anfitrion")
+            "ajustes" -> { val a = j["ajustes"] as? Obj ?: obj(); val si = setOf("papelera", "http", "aprobar", "anfitrion", "color", "propio", "cuidar")
                 n.estado.cambiar { e -> a.forEach { (k, x) -> if (k in si) e.hijo("ajustes")[k] = x }; j.txt("nombre").trim().take(40).let { if (it.isNotEmpty()) e["nombre"] = it } }
                 if ("interno" in j || "equipo" in j) { n.equipo.cambiar { e -> if ("interno" in j) e["interno"] = j.si("interno"); if ("equipo" in j) e["nombre"] = j.txt("equipo").trim().take(40) }; n.discos.refrescar(); n.indice.revisar() } }
             else -> throw Falla(404, "No existe")
         }
         return Respuesta.ok()
+    }
+
+    // ---- Mandar algo a la pantalla de otro de tus dispositivos ----
+
+    private val vivos = ConcurrentHashMap<String, Long>()
+    private val buzones = ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<Obj>>()
+    private fun paraMi(s: String): List<Obj> { val b = buzones[s] ?: return emptyList(); return generateSequence { b.poll() }.toList() }
+    private fun cercanos(yo: String): List<Obj> { val ya = System.currentTimeMillis(); val l = n.estado.leer { e -> e.hijos("sesiones").associate { it.txt("id") to it.txt("nombre") } }
+        return vivos.filter { it.key != yo && ya - it.value < 60_000 && (it.key == "local" || it.key in l) }.map { obj("id" to it.key, "nombre" to (l[it.key] ?: n.nombreEquipo)) } }
+    private fun enviar(j: Obj, q: Quien) {
+        val a = j.txt("a"); if (cercanos(q.sesion).none { it.txt("id") == a }) throw Falla(404, "Ese dispositivo ya no tiene Nimbo abierto")
+        val de = if (q.tipo == "local") n.nombreEquipo else n.estado.leer { e -> e.hijos("sesiones").find { it.txt("id") == q.sesion }?.txt("nombre") ?: "" }
+        val m = obj("de" to de, "texto" to j.txt("texto").take(20_000)); if (j.txt("p").isNotEmpty()) { m["v"] = j.txt("v"); m["p"] = j.txt("p"); if (!marca(m)) throw Falla(404, "Ese archivo ya no existe") }
+        buzones.computeIfAbsent(a) { java.util.concurrent.ConcurrentLinkedQueue() }.let { it.add(m); while (it.size > 20) it.poll() }
     }
 
     // ---- Lo que un relevo le pide al principal ----
@@ -321,5 +403,5 @@ class Rutas(private val n: Nucleo) {
         return Respuesta.ok()
     }
 
-    companion object { const val VERSION = "0.1.0" }
+    companion object { const val VERSION = "0.2.0" }
 }

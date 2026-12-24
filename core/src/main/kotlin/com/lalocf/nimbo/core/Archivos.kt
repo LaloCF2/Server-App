@@ -11,13 +11,14 @@ class Archivos(private val n: Nucleo) {
     fun lista(vol: String, p: String): Obj {
         val v = n.discos.pedir(vol); val d = v.ruta(p)
         if (!d.isDirectory) throw Falla(404, "Esa carpeta ya no existe")
-        val out = lista()
+        val out = lista(); val r0 = v.relativa(d).trimEnd('/')
+        val colores = n.estado.leer { e -> e.hijo("colores").filterKeys { it.startsWith("$vol|") }.mapValues { it.value } }
         try {
             Files.newDirectoryStream(d.toPath()).use { s ->
                 for (x in s) {
                     val nom = x.fileName.toString(); if (nom.equals(OCULTA, true)) continue
                     val a = try { Files.readAttributes(x, BasicFileAttributes::class.java) } catch (_: IOException) { continue }
-                    out.add(ficha(nom, a.isDirectory, a.size(), a.lastModifiedTime().toMillis()))
+                    out.add(ficha(nom, a.isDirectory, a.size(), a.lastModifiedTime().toMillis()).also { f -> if (a.isDirectory) colores["$vol|$r0/$nom"]?.let { f["k"] = it } })
                 }
             }
         } catch (e: AccessDeniedException) { throw Falla(403, "El sistema no deja ver esa carpeta") }
@@ -66,8 +67,11 @@ class Archivos(private val n: Nucleo) {
     /** Favoritos y recientes siguen al archivo cuando cambia de lugar. */
     private fun moverMarcas(v1: String, p1: String, v2: String, p2: String) {
         fun toca(m: Obj): Boolean { val p = m.txt("p"); return m.txt("v") == v1 && (p == p1 || p.startsWith("$p1/")) }
-        val hay = n.estado.leer { e -> e.hijos("favoritos").any(::toca) || e.hijos("recientes").any(::toca) }
-        if (hay) n.estado.cambiar { e -> for (k in listOf("favoritos", "recientes")) e.hijos(k).filter(::toca).forEach { it["v"] = v2; it["p"] = p2 + it.txt("p").removePrefix(p1) } }
+        val hay = n.estado.leer { e -> e.hijos("favoritos").any(::toca) || e.hijos("recientes").any(::toca) || e.hijos("albumes").any { it.hijos("hay").any(::toca) } || e.hijo("colores").keys.any { it == "$v1|$p1" || it.startsWith("$v1|$p1/") } }
+        if (hay) n.estado.cambiar { e ->
+            for (l in listOf(e.hijos("favoritos"), e.hijos("recientes")) + e.hijos("albumes").map { it.hijos("hay") }) l.filter(::toca).forEach { it["v"] = v2; it["p"] = p2 + it.txt("p").removePrefix(p1) }
+            val c = e.hijo("colores"); for (k in c.keys.toList()) if (k == "$v1|$p1" || k.startsWith("$v1|$p1/")) c["$v2|$p2" + k.removePrefix("$v1|$p1")] = c.remove(k)
+        }
     }
 
     // ---- Papelera: vive en cada disco, así borrar es instantáneo y viaja con él ----
@@ -300,9 +304,75 @@ class Archivos(private val n: Nucleo) {
         if (f.isDirectory) throw Falla(400, "Eso es una carpeta")
         if (visto > 0 && f.exists() && f.lastModified() != visto) throw Falla(409, "Ese archivo cambió desde que lo abriste", "cambio")
         val datos = texto.toByteArray(if (latin) Charsets.ISO_8859_1 else Charsets.UTF_8)
+        if (f.isFile && f.length() < 3_000_000) guardarVersion(v, f, datos)
         val tmp = File(f.parentFile, ".${Cripto.ficha(6)}.nimbotmp")
         try { tmp.writeBytes(datos); if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) throw IOException("No se pudo guardar") } } finally { tmp.delete() }
         n.indice.tocar(vol, v.relativa(f.parentFile)); return obj("m" to f.lastModified())
+    }
+
+    // ---- Versiones anteriores de lo que se edita ----
+
+    private fun cajon(v: Volumen, f: File) = File(v.oculta, "versiones/" + Cripto.sha(v.relativa(f)).take(20))
+    private fun guardarVersion(v: Volumen, f: File, nuevo: ByteArray) {
+        try {
+            val b = f.readBytes(); if (b.isEmpty() || b.contentEquals(nuevo)) return
+            val d = cajon(v, f); d.mkdirs(); val ya = d.listFiles()?.sortedBy { it.name } ?: emptyList()
+            // Guardados muy seguidos cuentan como uno solo.
+            if (ya.isNotEmpty() && System.currentTimeMillis() - (ya.last().name.toLongOrNull() ?: 0) < 60_000) return
+            File(d, System.currentTimeMillis().toString()).writeBytes(b); if (ya.size >= 20) ya.take(ya.size - 19).forEach { it.delete() }
+        } catch (e: IOException) { n.registro("Versión: $e") }
+    }
+    fun versiones(vol: String, p: String): Lista { val v = n.discos.pedir(vol); return lista(cajon(v, v.ruta(p)).listFiles()?.sortedByDescending { it.name }?.map { obj("f" to (it.name.toLongOrNull() ?: 0), "t" to it.length()) } ?: emptyList()) }
+    fun version(vol: String, p: String, f: Long): String {
+        val v = n.discos.pedir(vol); val g = File(cajon(v, v.ruta(p)), f.toString()); if (!g.isFile) throw Falla(404, "Esa versión ya no está"); val b = g.readBytes()
+        return try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString() } catch (e: java.nio.charset.CharacterCodingException) { String(b, Charsets.ISO_8859_1) }
+    }
+
+    fun huella(vol: String, p: String): Tarea {
+        val f = n.discos.pedir(vol).ruta(p); if (!f.isFile) throw Falla(404, "Ese archivo ya no existe")
+        return n.tareas.lanzar("Huella de ${f.name}", vol) { t ->
+            t.total = f.length(); val a = java.security.MessageDigest.getInstance("SHA-256"); val m = java.security.MessageDigest.getInstance("MD5"); val b = ByteArray(256 * 1024)
+            FileInputStream(f).use { while (true) { t.seguir(); val k = it.read(b); if (k < 0) break; a.update(b, 0, k); m.update(b, 0, k); t.hecho += k } }
+            obj("sha" to Cripto.hex(a.digest()), "md5" to Cripto.hex(m.digest()))
+        }
+    }
+
+    // ---- Limpieza ----
+
+    private val basura = Regex("(?i)(thumbs\\.db|desktop\\.ini|\\.ds_store|\\._.*|.*\\.nimbotmp|~\\$.*)")
+    private fun propios() = n.discos.todos().filter { !it.soloLectura && it.tipo != "equipo" }
+    /** Carpetas sin nada adentro (ni en sus subcarpetas) y archivos que el sistema deja regados. */
+    private fun sobras(v: Volumen): Pair<List<File>, List<File>> {
+        val vacias = ArrayList<File>(); val feos = ArrayList<File>()
+        fun ve(d: File): Boolean {
+            var hay = false; val mias = ArrayList<File>()
+            for (x in d.listFiles() ?: return true) {
+                if (x.name.equals(OCULTA, true) || x.name == ".boveda" || x.name == "lost+found" || x.name == "LOST.DIR" || x.name == "Android" || x.name == "System Volume Information") { hay = true; continue }
+                if (Files.isSymbolicLink(x.toPath())) { hay = true; continue }
+                if (x.isDirectory) { if (ve(x)) hay = true else mias.add(x) } else if (basura.matches(x.name)) feos.add(x) else hay = true
+            }
+            if (hay || d == v.raiz) vacias.addAll(mias)
+            return hay
+        }
+        ve(v.raiz); return vacias to feos
+    }
+    private fun pesoDe(d: File) = d.walk().filter { it.isFile }.sumOf { it.length() }
+    fun limpieza(): Obj {
+        val c = lista(); val f = lista()
+        for (v in propios()) { val (a, b) = sobras(v); a.take(300).forEach { c.add(obj("v" to v.id, "p" to v.relativa(it), "disco" to v.nombre)) }; b.take(300).forEach { f.add(obj("v" to v.id, "p" to v.relativa(it), "disco" to v.nombre, "t" to it.length())) } }
+        return obj("carpetas" to c, "basura" to f, "minis" to pesoDe(File(n.plataforma.cache, "mini")), "papelera" to propios().sumOf { pesoDe(File(it.oculta, "papelera")) },
+            "retirados" to propios().sumOf { pesoDe(File(it.oculta, "retirados")) }, "medias" to propios().sumOf { pesoDe(File(it.oculta, "subidas")) })
+    }
+    fun limpiar(que: Set<String>): Int {
+        n.exigirEscritura(); var k = 0
+        for (v in propios()) {
+            if ("carpetas" in que || "basura" in que) { val (a, b) = sobras(v); if ("basura" in que) b.forEach { if (it.delete()) k++ }
+                if ("carpetas" in que) (if ("basura" in que) sobras(v).first else a).forEach { d -> if (d.walk().none { it.isFile } && d.deleteRecursively()) k++ }; n.indice.tocar(v.id, "/") }
+            if ("retirados" in que) File(v.oculta, "retirados").deleteRecursively()
+            if ("medias" in que) File(v.oculta, "subidas").deleteRecursively()
+        }
+        if ("minis" in que) File(n.plataforma.cache, "mini").deleteRecursively()
+        return k
     }
 
     // ---- Traer un archivo de internet directo a la nube ----

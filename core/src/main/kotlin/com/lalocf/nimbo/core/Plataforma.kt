@@ -22,6 +22,8 @@ interface Plataforma {
     /** Batería, temperatura, memoria… lo que el sistema quiera contar. */
     fun salud(): Obj
     fun registro(t: String)
+    /** Mira el primer byte que llegó sin consumirlo (-1 si se cerró). Null si el sistema no sabe hacerlo. */
+    fun asomar(s: java.net.Socket): Int? = null
     /** La nube cambió de papel (principal, relevo, cliente, nada). */
     fun alCambiarModo(modo: String) {}
 }

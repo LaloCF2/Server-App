@@ -28,6 +28,8 @@ class Respuesta(val codigo: Int = 200, val tipo: String = "application/json; cha
     var bytes: ByteArray? = null
     var archivo: File? = null
     var flujo: ((OutputStream) -> Unit)? = null
+    /** Contenido con rangos que no es un archivo suelto: tamaño, marca y cómo escribir un pedazo. */
+    var porRango: Triple<Long, String, (OutputStream, Long, Long) -> Unit>? = null
     fun con(k: String, v: String) = apply { cab[k] = v }
 
     companion object {
@@ -40,7 +42,8 @@ class Respuesta(val codigo: Int = 200, val tipo: String = "application/json; cha
 }
 
 /** Servidor HTTP/1.1 hecho a la medida: sin dependencias, con rangos (video), envío por partes y TLS. */
-class ServidorHttp(private val atender: (Pedido) -> Respuesta, hilos: Int, private val registro: (String) -> Unit) {
+class ServidorHttp(private val atender: (Pedido) -> Respuesta, hilos: Int, private val registro: (String) -> Unit,
+    private val asomar: (Socket) -> Int? = { null }, private val sinSaludo: (String) -> Unit = {}) {
     private val puertas = CopyOnWriteArrayList<ServerSocket>()
     private val abiertas: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     /** Conexiones abiertas pero sin nada que hacer: son las primeras en irse si faltan hilos. */
@@ -80,15 +83,24 @@ class ServidorHttp(private val atender: (Pedido) -> Respuesta, hilos: Int, priva
         abiertas.add(cruda)
         try {
             s.soTimeout = 20_000; s.tcpNoDelay = true
+            var antes: Int? = null; var cifrada = false
             if (tls != null) {
-                val t = tls.socketFactory.createSocket(s, s.inetAddress.hostAddress, s.port, true) as javax.net.ssl.SSLSocket
-                t.useClientMode = false
-                t.enabledProtocols = t.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
-                t.startHandshake(); s = t
+                // Los navegadores prueban https en cualquier puerto. Se mira el primer byte y se contesta en el idioma que hablen.
+                val visto = asomar(s); val b = visto ?: s.getInputStream().read().also { antes = it }
+                if (b < 0) return
+                cifrada = b == 0x16
+                if (cifrada) {
+                    val t = (if (antes == null) tls.socketFactory.createSocket(s, s.inetAddress.hostAddress, s.port, true)
+                        else tls.socketFactory.createSocket(s, ByteArrayInputStream(byteArrayOf(b.toByte())), true)) as javax.net.ssl.SSLSocket
+                    antes = null; t.useClientMode = false
+                    t.enabledProtocols = t.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
+                    try { t.startHandshake() } catch (e: javax.net.ssl.SSLException) { sinSaludo(cruda.inetAddress.hostAddress ?: ""); throw e }
+                    s = t
+                }
             }
-            val ent = BufferedInputStream(s.getInputStream(), 64 * 1024)
+            val ent = BufferedInputStream(antes?.let { SequenceInputStream(ByteArrayInputStream(byteArrayOf(it.toByte())), s.getInputStream()) } ?: s.getInputStream(), 64 * 1024)
             val sal = BufferedOutputStream(s.getOutputStream(), 64 * 1024)
-            while (una(ent, sal, cruda, tls != null, puerto)) {
+            while (una(ent, sal, cruda, cifrada, puerto)) {
                 if (ent.available() > 0) continue
                 ociosas.add(cruda); ent.mark(1)
                 val hay = try { ent.read() } finally { ociosas.remove(cruda) }
@@ -162,13 +174,13 @@ class ServidorHttp(private val atender: (Pedido) -> Respuesta, hilos: Int, priva
     private fun responder(p: Pedido, r: Respuesta, o: OutputStream, sigue: Boolean) {
         val h = StringBuilder(256)
         var codigo = r.codigo
-        val f = r.archivo
+        val f = r.archivo; val pr = r.porRango
         var desde = 0L; var cuantos = -1L
         var b = r.bytes
-        if (f != null) {
-            val total = f.length(); cuantos = total
+        if (f != null || pr != null) {
+            val total = f?.length() ?: pr!!.first; cuantos = total
             r.cab["Accept-Ranges"] = "bytes"
-            val etq = "\"${total.toString(36)}-${f.lastModified().toString(36)}\""
+            val etq = if (f != null) "\"${total.toString(36)}-${f.lastModified().toString(36)}\"" else "\"${pr!!.second}\""
             r.cab["ETag"] = etq
             if (p.cab["if-none-match"] == etq) { codigo = 304; cuantos = 0 }
             else p.cab["range"]?.let { g ->
@@ -201,6 +213,7 @@ class ServidorHttp(private val atender: (Pedido) -> Respuesta, hilos: Int, priva
                 a.seek(desde); val buf = ByteArray(128 * 1024); var q = cuantos
                 while (q > 0) { val n = a.read(buf, 0, minOf(buf.size.toLong(), q).toInt()); if (n < 0) throw EOFException(); o.write(buf, 0, n); q -= n }
             }
+            pr != null -> pr.third(o, desde, cuantos)
             b != null -> o.write(b)
             porTrozos -> { val t = SalidaTrozos(o); r.flujo!!(t); t.fin() }
         }
@@ -251,7 +264,7 @@ class ServidorHttp(private val atender: (Pedido) -> Respuesta, hilos: Int, priva
             val i = it.indexOf('=')
             try { if (i < 0) dec(it) to "" else dec(it.substring(0, i)) to dec(it.substring(i + 1)) } catch (e: IllegalArgumentException) { "" to "" }
         }
-        private val NOMBRES = mapOf(200 to "OK", 204 to "No Content", 206 to "Partial Content", 302 to "Found", 304 to "Not Modified", 400 to "Bad Request",
+        private val NOMBRES = mapOf(200 to "OK", 204 to "No Content", 206 to "Partial Content", 301 to "Moved Permanently", 302 to "Found", 304 to "Not Modified", 400 to "Bad Request",
             401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found", 409 to "Conflict", 413 to "Payload Too Large", 416 to "Range Not Satisfiable",
             429 to "Too Many Requests", 500 to "Internal Server Error", 503 to "Service Unavailable", 507 to "Insufficient Storage")
     }
